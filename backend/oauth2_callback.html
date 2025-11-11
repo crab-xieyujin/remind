@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OAuth2 Callback</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .result {
+            margin-top: 20px;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+    </style>
+</head>
+<body>
+    <h1>OAuth2 Callback</h1>
+    
+    <div id="result" class="result">Processing callback...</div>
+    
+    <script>
+        window.onload = function() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const code = urlParams.get('code');
+            const state = urlParams.get('state');
+            const error = urlParams.get('error');
+            
+            const resultDiv = document.getElementById('result');
+            
+            if (error) {
+                resultDiv.textContent = `Error: ${error}`;
+                return;
+            }
+            
+            if (!code || !state) {
+                resultDiv.textContent = 'Missing required parameters: code and state';
+                return;
+            }
+            
+            // Get the provider from the state parameter or localStorage
+            let provider = localStorage.getItem('oauth2_provider');
+            if (!provider) {
+                // Try to extract provider from state if it was encoded there
+                try {
+                    const stateData = JSON.parse(atob(state));
+                    provider = stateData.provider;
+                } catch (e) {
+                    resultDiv.textContent = 'Could not determine OAuth2 provider';
+                    return;
+                }
+            }
+            
+            resultDiv.textContent = `Processing OAuth2 callback for ${provider}...`;
+            
+            // Send the callback data to the parent window
+            if (window.opener) {
+                window.opener.postMessage({
+                    type: 'oauth2_callback',
+                    code: code,
+                    state: state
+                }, window.location.origin);
+                
+                // Close this window after a short delay
+                setTimeout(() => {
+                    window.close();
+                }, 1000);
+            } else {
+                // If no parent window, handle the callback directly
+                handleCallback(provider, code, state);
+            }
+        };
+        
+        async function handleCallback(provider, code, state) {
+            const resultDiv = document.getElementById('result');
+            
+            try {
+                const response = await fetch('/api/v1/oauth2/callback', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        provider: provider,
+                        code: code,
+                        state: state
+                    })
+                });
+                
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(`OAuth2 callback failed: ${errorData.detail}`);
+                }
+                
+                const data = await response.json();
+                resultDiv.textContent = `OAuth2 Success!\n\n${JSON.stringify(data, null, 2)}`;
+            } catch (error) {
+                resultDiv.textContent = `Error: ${error.message}`;
+            }
+        }
+    </script>
+</body>
+</html>
